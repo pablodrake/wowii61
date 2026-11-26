@@ -1310,6 +1310,17 @@ theorem residue_delete_isolated [Fintype V] (H : SimpleGraph V) [DecidableRel H.
   have hd : deg H Finset.univ v = 0 := by simpa only [deg_univ_eq] using hz
   rw [delete_zero_entries H Finset.univ (Finset.mem_univ v) hd, seqResidue_cons_zero]
 
+private theorem seqResidue_delete_max_le (G : SimpleGraph V) (S : Finset V) {v : V}
+    (hv : v ∈ S) (hpos : 0 < deg G S v) (hmax : ∀ x ∈ S, deg G S x ≤ deg G S v) :
+    seqResidue (entries G S S) ≤ seqResidue (entries G (S.erase v) (S.erase v)) := by
+  have htail : ∀ d ∈ entries G S (S.erase v), d ≤ deg G S v := by
+    intro d hd
+    obtain ⟨x, hx, rfl⟩ := mem_entries.mp hd
+    exact hmax x (Finset.mem_of_mem_erase hx)
+  rw [entries_erase G S S hv, seqResidue_step hpos htail, step_cons htail]
+  exact seqResidue_mono ⟨G, S.erase v, rfl⟩
+    (graphic_step ⟨G, S, entries_erase G S S hv⟩).1 (delete_dominates G S hv)
+
 /-- Deleting a maximum-degree vertex can only increase residue, except in an edgeless graph. -/
 theorem residue_le_delete_max [Fintype V] (H : SimpleGraph V) [DecidableRel H.Adj]
     (v : V) [DecidableRel (H.induce ({v}ᶜ : Set V)).Adj] (hpos : 0 < H.degree v)
@@ -1319,13 +1330,8 @@ theorem residue_le_delete_max [Fintype V] (H : SimpleGraph V) [DecidableRel H.Ad
   let S : Finset V := Finset.univ
   have hv : v ∈ S := Finset.mem_univ _
   have hd : 0 < deg H S v := by simpa only [S, deg_univ_eq] using hpos
-  have hb : ∀ a ∈ entries H S (S.erase v), a ≤ deg H S v := by
-    intro a ha
-    obtain ⟨x, _, rfl⟩ := mem_entries.mp ha
-    simpa only [S, deg_univ_eq] using hmax x
-  rw [entries_erase H S S hv, seqResidue_step hd hb, step_cons hb]
-  exact seqResidue_mono ⟨H, S.erase v, rfl⟩
-    (graphic_step ⟨H, S, entries_erase H S S hv⟩).1 (delete_dominates H S hv)
+  exact seqResidue_delete_max_le H S hv hd (fun x _ => by
+    simpa only [S, deg_univ_eq] using hmax x)
 
 private def attach (H : SimpleGraph V) (v : V) (T : Finset V) : SimpleGraph V where
   Adj x y := (x ≠ v ∧ y ≠ v ∧ H.Adj x y) ∨
@@ -1705,6 +1711,749 @@ theorem residue_disjSum_le [Fintype V] {W : Type*} [Fintype W]
 private theorem reduce_zero (s : Seq) : reduce 0 s = s := by
   simp [reduce, rawReduce]
 
+private theorem reduce_cons_picked {a k : ℕ} {r : Seq}
+    (_ha : 0 < a) (hk : above r a < k) :
+    reduce k (a ::ₘ r) = (a - 1) ::ₘ reduce (k - 1) r := by
+  apply eq_of_excess (by simp)
+  intro t
+  simp only [excess_reduce, excess_cons]
+  by_cases h : t < a
+  · omega
+  · have hn := (le_above_of_threshold (s := r) (show a ≤ t by omega)).trans_lt hk
+    have he := excess_succ r t
+    omega
+
+private theorem degreeOne_layoff_has_untouched_entry {a : ℕ} {r : Seq}
+    (hg : Graphic V (a ::ₘ 1 ::ₘ r)) (ha : 1 < a)
+    (hm : 0 < above r (a - 1)) (hb : ∀ d ∈ r, d ≤ a) :
+    a ≤ above r 0 := by
+  obtain ⟨G, S, hs⟩ := hg
+  obtain ⟨v, hv, hdv⟩ := mem_entries.mp (show a ∈ entries G S S by rw [hs]; simp)
+  have hvseq : entries G S (S.erase v) = 1 ::ₘ r := by
+    simpa only [hdv, Multiset.cons_inj_right] using (entries_erase G S S hv).symm.trans hs
+  obtain ⟨z, hz, hdz⟩ := mem_entries.mp (show 1 ∈ entries G S (S.erase v) by rw [hvseq]; simp)
+  have hzS := Finset.mem_of_mem_erase hz
+  have hr : entries G S ((S.erase v).erase z) = r := by
+    simpa only [hdz, Multiset.cons_inj_right] using
+      (entries_erase G S (S.erase v) hz).symm.trans hvseq
+  obtain ⟨d, hd⟩ := Multiset.card_pos_iff_exists_mem.mp hm
+  obtain ⟨hmem, hdlarge⟩ := Multiset.mem_filter.mp hd
+  have hda : d = a := by have := hb d hmem; omega
+  obtain ⟨w, hw, hdw⟩ := mem_entries.mp (show a ∈ entries G S ((S.erase v).erase z) by
+    rwa [hr, ← hda])
+  have hwv := (Finset.mem_erase.mp (Finset.mem_of_mem_erase hw)).1
+  have hwS := Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hw)
+  have hex : ∃ x ∈ S, deg G S x = a ∧ x ≠ z ∧ ¬G.Adj x z := by
+    by_cases h : G.Adj v z
+    · refine ⟨w, hwS, hdw, (Finset.mem_erase.mp hw).1, fun h' => ?_⟩
+      have hle : ({v, w} : Finset V) ⊆ neighbors G S z := by
+        intro x hx
+        simp only [Finset.mem_insert, Finset.mem_singleton] at hx
+        rcases hx with rfl | rfl
+        · exact mem_neighbors.mpr ⟨hv, h.symm⟩
+        · exact mem_neighbors.mpr ⟨hwS, h'.symm⟩
+      have hc := Finset.card_le_card hle
+      change ({v, w} : Finset V).card ≤ deg G S z at hc
+      simp [hwv.symm, hdz] at hc
+    · exact ⟨v, hv, hdv, (Finset.mem_erase.mp hz).1.symm, h⟩
+  obtain ⟨x, hx, hdx, hxz, hnot⟩ := hex
+  let P := S.filter (fun u => 0 < deg G S u)
+  have hxP : x ∈ P := Finset.mem_filter.mpr ⟨hx, by omega⟩
+  have hzP : z ∈ P := Finset.mem_filter.mpr ⟨hzS, by omega⟩
+  have hsub : neighbors G S x ⊆ (P.erase x).erase z := by
+    intro y hy
+    obtain ⟨hyS, e⟩ := mem_neighbors.mp hy
+    refine Finset.mem_erase.mpr ⟨fun he => hnot (he ▸ e), ?_⟩
+    exact Finset.mem_erase.mpr ⟨e.ne.symm, Finset.mem_filter.mpr ⟨hyS,
+      Finset.card_pos.mpr ⟨x, mem_neighbors.mpr ⟨hx, e.symm⟩⟩⟩⟩
+  have hcard := Finset.card_le_card hsub
+  change deg G S x ≤ ((P.erase x).erase z).card at hcard
+  rw [hdx, Finset.card_erase_of_mem (Finset.mem_erase.mpr ⟨hxz.symm, hzP⟩),
+    Finset.card_erase_of_mem hxP] at hcard
+  have hc : P.card = above r 0 + 2 := by
+    dsimp [P]
+    rw [← above_entries, hs]
+    simp only [above_cons, if_pos (by omega : 0 < a), if_pos (by decide : 0 < (1 : ℕ))]
+  omega
+
+private theorem seqResidue_layoff_one_le {s : Seq} (hg : Graphic V (1 ::ₘ s)) :
+    seqResidue (reduce 1 s) ≤ seqResidue (1 ::ₘ s) := by
+  induction hn : s.card using Nat.strong_induction_on generalizing s with
+  | ind n ih =>
+    by_cases hs : ∀ b ∈ s, b ≤ 1
+    · rw [seqResidue_step (by decide : 0 < (1 : ℕ)) hs, step_cons hs]
+    push Not at hs
+    obtain ⟨b, hb, hb'⟩ := hs
+    have hne : s ≠ 0 := by intro e; simp [e] at hb
+    obtain ⟨a, r, rfl, haMax⟩ := exists_max_cons hne
+    have ha : 1 < a := by
+      rcases Multiset.mem_cons.mp hb with rfl | hr
+      · omega
+      · have := haMax b hr; omega
+    have h₀ : Graphic V (a ::ₘ 1 ::ₘ r) := by
+      rwa [Multiset.cons_swap a 1]
+    have hmax : ∀ d ∈ 1 ::ₘ r, d ≤ a := by
+      intro d hd
+      rcases Multiset.mem_cons.mp hd with rfl | hm
+      · omega
+      · exact haMax d hm
+    have hmain := graphic_step h₀
+    have hother := graphic_step hg
+    rw [Multiset.cons_swap 1 a, seqResidue_step (show 0 < a by omega) hmax, step_cons hmax]
+    have untouched (h : a ≤ above r 0) :
+        seqResidue (reduce 1 (reduce a r)) ≤ seqResidue (reduce a (1 ::ₘ r)) := by
+      have he : reduce a (1 ::ₘ r) = 1 ::ₘ reduce a r :=
+        reduce_cons_unselected (by decide : 0 < (1 : ℕ)) h
+      rw [he] at hmain ⊢
+      exact ih (reduce a r).card (by simp only [card_reduce, Multiset.card_cons] at *; omega)
+        hmain.1 rfl
+    by_cases hmany : 0 < above r (a - 1)
+    · have he : reduce 1 (a ::ₘ r) = a ::ₘ reduce 1 r :=
+        reduce_cons_unselected (show 0 < a by omega) hmany
+      rw [he, seqResidue_step (show 0 < a by omega) (bound_reduce haMax),
+        step_cons (bound_reduce haMax), reduce_comm]
+      exact untouched (degreeOne_layoff_has_untouched_entry h₀ ha hmany haMax)
+    have hnone : ∀ d ∈ r, d ≤ a - 1 :=
+      (above_eq_zero_iff _ _).mp (by omega)
+    have he : reduce 1 (a ::ₘ r) = (a - 1) ::ₘ r :=
+      reduce_cons_selected (k := 0) haMax |>.trans (by rw [reduce_zero])
+    have hotherStep := graphic_step (he ▸ hother.1)
+    rw [he, seqResidue_step (show 0 < a - 1 by omega) hnone, step_cons hnone]
+    by_cases hpick : above r 1 < a
+    · rw [reduce_cons_picked (by decide : 0 < (1 : ℕ)) hpick, Nat.sub_self, seqResidue_cons_zero]
+      omega
+    have hleave : a ≤ above r 0 := by
+      have := le_above_of_threshold (s := r) (by decide : 0 ≤ 1)
+      omega
+    apply le_trans _ (untouched hleave)
+    have hrn : r ≠ 0 := by
+      intro e
+      simp [e, above] at hpick
+      omega
+    obtain ⟨c, t, rfl, hc⟩ := exists_max_cons hrn
+    have hcpos : 0 < c := by
+      by_contra! h
+      have hz : above (c ::ₘ t) 1 = 0 :=
+        (above_eq_zero_iff _ _).mpr fun d hd => by
+          rcases Multiset.mem_cons.mp hd with rfl | ht
+          · omega
+          · have := hc d ht; omega
+      omega
+    have heReduc : reduce 1 (c ::ₘ t) = (c - 1) ::ₘ t :=
+      reduce_cons_selected (k := 0) hc |>.trans (by rw [reduce_zero])
+    have hA := reduce_cons_unselected (a := 1) (by decide)
+      (show a ≤ above (c ::ₘ t) (1 - 1) from hleave)
+    rw [hA] at hmain
+    have hAstep := graphic_step hmain.1
+    have hp_q : excess (reduce (a - 1) (c ::ₘ t)) 0 =
+        excess (reduce 1 (reduce a (c ::ₘ t))) 0 + 2 := by
+      simp only [excess_cons, Nat.sub_zero] at *
+      rw [he] at hother
+      simp only [excess_cons, Nat.sub_zero] at hother
+      omega
+    have hpaired : Paired (reduce 1 (reduce a (c ::ₘ t))) (reduce (a - 1) (c ::ₘ t)) := by
+      rw [reduce_comm 1 a, heReduc]
+      have hde : c - 1 + 1 = c := by omega
+      nth_rw 2 [← hde]
+      apply Paired.raised
+      intro d hd
+      rcases Multiset.mem_cons.mp hd with rfl | hd
+      · have := hnone c (by simp); omega
+      · have := hnone d (by simp [hd]); omega
+    exact paired_residue_le (n := (c ::ₘ t).card + 1)
+      (fun _ hp hq hdom => seqResidue_mono hp hq hdom)
+      (by simp) hAstep.1 hotherStep.1 hpaired (by simp) hp_q
+
+private theorem reduce_full_prefix (k : ℕ) (p r : Seq) (hk : p.card ≤ k)
+    (horder : ∀ x ∈ p, ∀ y ∈ r, y ≤ x) :
+    reduce k (p + r) = p.map (· - 1) + reduce (k - p.card) r := by
+  induction hn : p.card using Nat.strong_induction_on generalizing p k with
+  | ind n ih =>
+    by_cases hz : p = 0
+    · subst p
+      have hzero : n = 0 := by simpa using hn.symm
+      simp [hzero]
+    obtain ⟨a, s, rfl, hmax⟩ := exists_max_cons hz
+    have htail : ∀ d ∈ s + r, d ≤ a := by
+      intro d hd
+      rcases Multiset.mem_add.mp hd with hs | hr
+      · exact hmax d hs
+      · exact horder a (by simp) d hr
+    have hRec := ih s.card (by simp only [Multiset.card_cons] at hn; omega) (k - 1)
+      s (by simp only [Multiset.card_cons] at hk; omega)
+      (fun x hx => horder x (Multiset.mem_cons_of_mem hx)) rfl
+    have hkpos : k = (k - 1) + 1 := by simp only [Multiset.card_cons] at hk; omega
+    rw [Multiset.cons_add, hkpos, reduce_cons_selected htail]
+    rw [← hkpos, hRec]
+    simp only [Multiset.map_cons, Multiset.cons_add, Multiset.card_cons]
+    have hn' : n = s.card + 1 := by simpa using hn.symm
+    rw [hn', show k - 1 - s.card = k - (s.card + 1) by omega]
+
+private theorem reduce_replicated_max (a n k : ℕ) (r : Seq) (hk : k ≤ n)
+    (hmax : ∀ d ∈ r, d ≤ a) :
+    reduce k (Multiset.replicate n a + r) =
+      Multiset.replicate (n - k) a + Multiset.replicate k (a - 1) + r := by
+  have hn : n = k + (n - k) := by omega
+  conv_lhs => rw [hn, Multiset.replicate_add, add_assoc]
+  rw [reduce_full_prefix k _ _ (by simp) (by
+    intro x hx y hy
+    rw [Multiset.eq_of_mem_replicate hx]
+    rcases Multiset.mem_add.mp hy with h | h
+    · rw [Multiset.eq_of_mem_replicate h]
+    · exact hmax y h)]
+  simp [Multiset.map_replicate, reduce_zero, add_comm,
+    ← add_assoc]
+
+private theorem above_reduce_le (k : ℕ) (r : Seq) (t : ℕ) :
+    above (reduce k r) t ≤ above r t := by
+  have h (l : List ℕ) (k : ℕ) :
+      above (↑(rawReduce k l) : Seq) t ≤ above (↑l : Seq) t := by
+    induction l generalizing k with
+    | nil => simp [rawReduce]
+    | cons d l ih =>
+      cases k with
+      | zero => exact le_rfl
+      | succ k =>
+        change above ((d - 1) ::ₘ (↑(rawReduce k l) : Seq)) t ≤ above (d ::ₘ ↑l) t
+        have := ih k
+        simp only [above_cons]
+        split <;> split <;> omega
+  simpa only [reduce, coe_sorted] using h (sorted r) k
+
+private theorem reduce_lower_one (k : ℕ) (r : Seq) :
+    reduce (k + 1) r = reduce k r ∨
+      ∃ a s, 0 < a ∧ reduce (k + 1) r = (a - 1) ::ₘ s ∧ reduce k r = a ::ₘ s := by
+  have aux (l : List ℕ) (k : ℕ) :
+      (↑(rawReduce (k + 1) l) : Seq) = ↑(rawReduce k l) ∨
+        ∃ a s, 0 < a ∧ (↑(rawReduce (k + 1) l) : Seq) = (a - 1) ::ₘ s ∧
+          (↑(rawReduce k l) : Seq) = a ::ₘ s := by
+    induction l generalizing k with
+    | nil => simp [rawReduce]
+    | cons d l ih =>
+      cases k with
+      | zero =>
+        change ((d - 1) ::ₘ (↑l : Seq)) = d ::ₘ ↑l ∨
+          ∃ a s, 0 < a ∧ (d - 1) ::ₘ (↑l : Seq) = (a - 1) ::ₘ s ∧
+            d ::ₘ (↑l : Seq) = a ::ₘ s
+        by_cases hd : 0 < d
+        · exact Or.inr ⟨d, ↑l, hd, rfl, rfl⟩
+        · have h : d = 0 := by omega
+          left
+          simp [h]
+      | succ k =>
+        change ((d - 1) ::ₘ (↑(rawReduce (k + 1) l) : Seq)) = (d - 1) ::ₘ ↑(rawReduce k l) ∨
+          ∃ a s, 0 < a ∧ (d - 1) ::ₘ (↑(rawReduce (k + 1) l) : Seq) = (a - 1) ::ₘ s ∧
+            (d - 1) ::ₘ (↑(rawReduce k l) : Seq) = a ::ₘ s
+        rcases ih k with h | ⟨a, s, ha, h₁, h₂⟩
+        · exact Or.inl (congrArg (Multiset.cons (d - 1)) h)
+        · exact Or.inr ⟨a, (d - 1) ::ₘ s, ha, by rw [h₁, Multiset.cons_swap],
+            by rw [h₂, Multiset.cons_swap]⟩
+  exact aux (sorted r) k
+
+private theorem above_add (p r : Seq) (t : ℕ) :
+    above (p + r) t = above p t + above r t := by
+  simp [above]
+
+private theorem split_at_max {a : ℕ} {r : Seq} (h : ∀ d ∈ r, d ≤ a) (ha : 0 < a) :
+    ∃ s, r = Multiset.replicate (above r (a - 1)) a + s ∧ ∀ d ∈ s, d ≤ a - 1 := by
+  induction r using Multiset.induction_on with
+  | empty => exact ⟨0, by simp [above], by simp⟩
+  | cons d r ih =>
+    obtain ⟨s, hr, hs⟩ := ih (fun x hx => h x (Multiset.mem_cons_of_mem hx))
+    have hd := h d (Multiset.mem_cons_self _ _)
+    by_cases he : d = a
+    · subst d
+      refine ⟨s, ?_, hs⟩
+      rw [above_cons, if_pos (by omega), Multiset.replicate_succ, Multiset.cons_add]
+      exact congrArg (Multiset.cons a) hr
+    · refine ⟨d ::ₘ s, ?_, ?_⟩
+      · rw [above_cons, if_neg (by omega), Nat.add_zero, Multiset.add_cons]
+        exact congrArg (Multiset.cons d) hr
+      · intro x hx
+        rcases Multiset.mem_cons.mp hx with rfl | hx
+        · omega
+        · exact hs x hx
+
+-- Removing the first, larger group decreases both levels simultaneously.
+-- The same number of largest entries in the tail is reduced on each step.
+private theorem seqResidue_two_levels (m l c cut : ℕ) (r : Seq)
+    (hcut : cut ≤ l + c) (hcount : above r cut ≤ c + 1)
+    (hmax : 0 < m → ∀ d ∈ r, d ≤ m + l + c - 1) :
+    seqResidue (Multiset.replicate m (m + l + c) +
+      Multiset.replicate l (m + l + c - 1) + r) =
+      seqResidue (Multiset.replicate l (l + c - 1) + (reduce (c + 1))^[m] r) := by
+  induction m generalizing r with
+  | zero => simp
+  | succ m ih =>
+    let a := m.succ + l + c
+    have ha : 0 < a := by dsimp [a]; omega
+    let upper := Multiset.replicate m a + Multiset.replicate l (a - 1)
+    have hbound : ∀ d ∈ upper + r, d ≤ a := by
+      intro d hd
+      rcases Multiset.mem_add.mp hd with hd | hd
+      · rcases Multiset.mem_add.mp hd with e | e
+        · rw [Multiset.eq_of_mem_replicate e]
+        · rw [Multiset.eq_of_mem_replicate e]; omega
+      · have := hmax (by omega) d hd
+        change _ ≤ a - 1 at this
+        omega
+    have hprefix : ∀ x ∈ upper, ∀ y ∈ r, y ≤ x := by
+      intro x hx y hy
+      have hy' := hmax (by omega) y hy
+      change _ ≤ a - 1 at hy'
+      rcases Multiset.mem_add.mp hx with e | e
+      · rw [Multiset.eq_of_mem_replicate e]; omega
+      · rwa [Multiset.eq_of_mem_replicate e]
+    have hcard : a - upper.card = c + 1 := by
+      simp [upper, a]
+      omega
+    have hcard' : upper.card ≤ a := by simp [upper, a]; omega
+    have he : Multiset.replicate m.succ a + Multiset.replicate l (a - 1) + r =
+        a ::ₘ (upper + r) := by simp [upper, Multiset.replicate_succ, Multiset.cons_add]
+    change seqResidue (Multiset.replicate m.succ a + Multiset.replicate l (a - 1) + r) = _
+    rw [he, seqResidue_step ha hbound, step_cons hbound, reduce_full_prefix a upper r hcard' hprefix,
+      hcard, Function.iterate_succ_apply]
+    have hnewCount : above (reduce (c + 1) r) cut ≤ c + 1 :=
+      (above_reduce_le _ _ _).trans hcount
+    have hnewMax (hm : 0 < m) : ∀ d ∈ reduce (c + 1) r, d ≤ m + l + c - 1 := by
+      apply bound_reduce_of_above
+      · intro d hd
+        have := hmax (by omega) d hd
+        omega
+      · exact (le_above_of_threshold (by omega : cut ≤ m + l + c - 1)).trans hcount
+    have e₁ : a - 1 = m + l + c := by dsimp [a]; omega
+    have e₂ : a - 1 - 1 = m + l + c - 1 := by omega
+    simpa only [upper, Multiset.map_add, Multiset.map_replicate, e₁, e₂] using
+      ih (reduce (c + 1) r) hnewCount hnewMax
+
+private theorem reduce_iterate_comm (a b m : ℕ) (r : Seq) :
+    (reduce a)^[m] (reduce b r) = reduce b ((reduce a)^[m] r) := by
+  induction m with
+  | zero => rfl
+  | succ m ih =>
+    rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ih, reduce_comm a b]
+
+private theorem bound_iterate_reduce (k m cut M : ℕ) (r : Seq)
+    (hcut : cut + m ≤ M) (hcount : above r cut ≤ k) (hmax : ∀ d ∈ r, d ≤ M) :
+    ∀ d ∈ (reduce k)^[m] r, d ≤ M - m := by
+  induction m generalizing r M with
+  | zero => simpa using hmax
+  | succ m ih =>
+    rw [Function.iterate_succ_apply]
+    have hcut' : cut + m ≤ M - 1 := by omega
+    have hcnt := (above_reduce_le k r cut).trans hcount
+    have hmax' : ∀ d ∈ reduce k r, d ≤ M - 1 :=
+      bound_reduce_of_above (fun d hd => by have := hmax d hd; omega)
+        ((le_above_of_threshold (by omega : cut ≤ M - 1)).trans hcount)
+    exact fun d hd => (ih (M - 1) (reduce k r) hcut' hcnt hmax' d hd).trans (by omega)
+
+private theorem layoff_many_maxima (m b c : ℕ) (s : Seq) (hm : 0 < m) (hb : 1 < b)
+    (hcount : above s (b - 1) ≤ c) (hmax : ∀ d ∈ s, d ≤ m + b + c - 1) :
+    seqResidue (reduce b (Multiset.replicate (m + b) (m + b + c) + s)) =
+      seqResidue (reduce (b - 1)
+        (Multiset.replicate (m + b - 1) (m + b + c - 1) + reduce c s)) := by
+  let a := m + b + c
+  have hle : ∀ d ∈ s, d ≤ a := fun d hd => (hmax d hd).trans (by omega)
+  rw [reduce_replicated_max a (m + b) b s (by omega) hle]
+  rw [show m + b - b = m by omega]
+  rw [seqResidue_two_levels m b c (b - 1) s (by omega) (by omega) (fun _ => hmax)]
+  have hlow : ∀ d ∈ reduce c s, d ≤ a - 2 :=
+    bound_reduce_of_above (fun d hd => by have := hmax d hd; omega)
+      ((le_above_of_threshold (by dsimp [a]; omega : b - 1 ≤ a - 2)).trans hcount)
+  rw [reduce_replicated_max (a - 1) (m + b - 1) (b - 1) (reduce c s) (by omega)
+    (fun d hd => (hlow d hd).trans (by omega))]
+  rw [show m + b - 1 - (b - 1) = m by omega,
+    show a - 1 - 1 = m + (b - 1) + c - 1 by dsimp [a]; omega,
+    show a - 1 = m + (b - 1) + c by dsimp [a]; omega]
+  have hnew : ∀ d ∈ reduce c s, d ≤ m + (b - 1) + c - 1 :=
+    fun d hd => (hlow d hd).trans (by dsimp [a]; omega)
+  have hc : above (reduce c s) (b - 1) ≤ c + 1 :=
+    (above_reduce_le _ _ _).trans (by omega)
+  rw [seqResidue_two_levels m (b - 1) c (b - 1) (reduce c s) (by omega) hc (fun _ => hnew)]
+  let tail := (reduce (c + 1))^[m] s
+  have htail : ∀ d ∈ tail, d ≤ b + c - 1 := by
+    intro d hd
+    have h := bound_iterate_reduce (c + 1) m (b - 1) (a - 1) s
+      (by dsimp [a]; omega) (by omega) hmax d hd
+    dsimp [a] at h
+    omega
+  have hfront : Multiset.replicate b (b + c - 1) + tail =
+      (b + c - 1) ::ₘ (Multiset.replicate (b - 1) (b + c - 1) + tail) := by
+    nth_rw 1 [show b = (b - 1) + 1 by omega]
+    simp only [Multiset.replicate_succ, Multiset.cons_add]
+  change seqResidue (Multiset.replicate b (b + c - 1) + tail) =
+    seqResidue (Multiset.replicate (b - 1) (b - 1 + c - 1) + (reduce (c + 1))^[m] (reduce c s))
+  have hmaxTail : ∀ d ∈ Multiset.replicate (b - 1) (b + c - 1) + tail, d ≤ b + c - 1 := by
+    intro d hd
+    rcases Multiset.mem_add.mp hd with hr | hr
+    · rw [Multiset.eq_of_mem_replicate hr]
+    · exact htail d hr
+  rw [hfront, seqResidue_step (show 0 < b + c - 1 by omega) hmaxTail, step_cons hmaxTail,
+    reduce_full_prefix _ _ _ (by simp; omega) (fun x hx y hy =>
+      (Multiset.eq_of_mem_replicate hx).symm ▸ htail y hy)]
+  simp only [Multiset.map_replicate, Multiset.card_replicate,
+    show b + c - 1 - (b - 1) = c by omega,
+    show b + c - 1 - 1 = b - 1 + c - 1 by omega, reduce_iterate_comm, tail]
+
+private theorem above_replicate (n a t : ℕ) :
+    above (Multiset.replicate n a) t = if t < a then n else 0 := by
+  induction n with
+  | zero => simp [above]
+  | succ n ih => rw [Multiset.replicate_succ, above_cons, ih]; split <;> omega
+
+private theorem seqResidue_layoff_le {b : ℕ} {s : Seq} (hg : Graphic V (b ::ₘ s)) :
+    seqResidue (reduce b s) ≤ seqResidue (b ::ₘ s) := by
+  induction hn : s.card using Nat.strong_induction_on generalizing b s with
+  | ind n ih =>
+    by_cases hzero : b = 0
+    · subst b
+      rw [reduce_zero, seqResidue_cons_zero]
+      omega
+    by_cases hone : b = 1
+    · subst b
+      exact seqResidue_layoff_one_le hg
+    have hb : 1 < b := by omega
+    by_cases hmax : ∀ d ∈ s, d ≤ b
+    · rw [seqResidue_step (by omega : 0 < b) hmax, step_cons hmax]
+    push Not at hmax
+    obtain ⟨d, hd, hdb⟩ := hmax
+    have hs : s ≠ 0 := by intro e; simp [e] at hd
+    obtain ⟨a, r, rfl, haMax⟩ := exists_max_cons hs
+    have hba : b < a := hdb.trans_le (by
+      rcases Multiset.mem_cons.mp hd with rfl | h
+      · rfl
+      · exact haMax d h)
+    have h₀ : Graphic V (a ::ₘ b ::ₘ r) := by rwa [Multiset.cons_swap a b]
+    have ha : 0 < a := by omega
+    have hmaxA : ∀ d ∈ b ::ₘ r, d ≤ a := by
+      intro d hd
+      rcases Multiset.mem_cons.mp hd with rfl | h
+      · omega
+      · exact haMax d h
+    have hA := graphic_step h₀
+    have hB := graphic_step hg
+    rw [Multiset.cons_swap b a, seqResidue_step ha hmaxA, step_cons hmaxA]
+    have followA {c : ℕ} {t : Seq} (he : reduce a (b ::ₘ r) = c ::ₘ t) :
+        seqResidue (reduce c t) ≤ seqResidue (reduce a (b ::ₘ r)) := by
+      have hg' := he ▸ hA.1
+      have hc : t.card < n := by
+        have he' := congrArg Multiset.card he
+        simp only [card_reduce, Multiset.card_cons] at hn he'
+        omega
+      rw [he]
+      exact ih t.card hc hg' rfl
+    by_cases hBpick : above r (a - 1) < b
+    · obtain ⟨eB, hBmax⟩ := reduced_selected ha haMax hBpick
+      have hBs := graphic_step (eB ▸ hB.1)
+      have ha' : 0 < a - 1 := by omega
+      rw [eB, seqResidue_step ha' hBmax, step_cons hBmax]
+      by_cases hApick : above r b < a
+      · have eA := reduce_cons_picked (a := b) (by omega) hApick
+        rw [reduce_comm]
+        exact followA eA
+      have hleave : a ≤ above r (b - 1) :=
+        (show a ≤ above r b by omega).trans (le_above_of_threshold (by omega))
+      have eA := reduce_cons_unselected (a := b) (by omega) hleave
+      apply le_trans _ (followA eA)
+      have hAs := graphic_step (eA ▸ hA.1)
+      have hgap : excess (reduce (a - 1) (reduce (b - 1) r)) 0 =
+          excess (reduce b (reduce a r)) 0 + 2 := by
+        rw [eB] at hB
+        rw [eA] at hA
+        simp only [excess_cons, Nat.sub_zero] at *
+        omega
+      have hdifference : ∃ e t, 0 < e ∧ reduce b r = (e - 1) ::ₘ t ∧
+          reduce (b - 1) r = e ::ₘ t := by
+        have he := reduce_lower_one (b - 1) r
+        rw [show b - 1 + 1 = b by omega] at he
+        rcases he with he | he
+        · have hpos : b ≤ above r 0 := by
+            have hleave' : a ≤ above r 0 :=
+              hleave.trans (le_above_of_threshold (Nat.zero_le (b - 1)))
+            omega
+          have hfirst := excess_reduce_exact b hpos
+          have hsecond := excess_reduce_exact (b - 1) (s := r) (by omega : b - 1 ≤ above r 0)
+          rw [he] at hfirst
+          omega
+        · exact he
+      obtain ⟨e, t, he, ep, eq⟩ := hdifference
+      have hp : ∀ d ∈ reduce b r, d ≤ a - 1 :=
+        bound_reduce_of_above (fun d hd => (haMax d hd).trans (by omega)) (by omega)
+      have hpaired : Paired (reduce b (reduce a r)) (reduce (a - 1) (reduce (b - 1) r)) := by
+        rw [reduce_comm b a, ep, eq]
+        have he' : e - 1 + 1 = e := by omega
+        nth_rw 2 [← he']
+        apply Paired.raised
+        intro d hd
+        have hm : d ∈ reduce b r := ep.symm ▸ hd
+        have := hp d hm
+        omega
+      exact paired_residue_le (n := r.card + 1)
+        (fun _ hp hq hdom => seqResidue_mono hp hq hdom)
+        (by simp) hAs.1 hBs.1 hpaired (by simp) hgap
+    have eB : reduce b (a ::ₘ r) = a ::ₘ reduce b r :=
+      reduce_cons_unselected ha (by omega)
+    by_cases hleave : a ≤ above r (b - 1)
+    · have eA := reduce_cons_unselected (a := b) (by omega) hleave
+      rw [eB, seqResidue_step ha (bound_reduce haMax), step_cons (bound_reduce haMax), reduce_comm]
+      exact followA eA
+    obtain ⟨tail, er, htail⟩ := split_at_max haMax ha
+    let m := above r (a - 1) + 1 - b
+    let c := a - (above r (a - 1) + 1)
+    have hm : 0 < m := by dsimp [m]; omega
+    have hcount := (le_above_of_threshold (s := r) (by omega : b - 1 ≤ a - 1))
+    have heN : m + b = above r (a - 1) + 1 := by dsimp [m]; omega
+    have haeq : a = m + b + c := by dsimp [c]; omega
+    have er' : r = Multiset.replicate (m + b - 1) a + tail := by
+      conv_lhs => rw [er]
+      rw [heN, Nat.add_sub_cancel]
+    have htCount : above tail (b - 1) ≤ c := by
+      have he : above r (b - 1) = (m + b - 1) + above tail (b - 1) := by
+        conv_lhs => rw [er']
+        rw [above_add, above_replicate, if_pos (by omega)]
+      dsimp [c]; omega
+    have eA : reduce a (b ::ₘ r) =
+        (b - 1) ::ₘ (Multiset.replicate (m + b - 1) (a - 1) + reduce c tail) := by
+      rw [er', ← Multiset.add_cons,
+        reduce_full_prefix a _ _ (by simp; omega) (by
+          intro x hx y hy
+          rw [Multiset.eq_of_mem_replicate hx]
+          rcases Multiset.mem_cons.mp hy with rfl | hy
+          · omega
+          · have := htail y hy; omega)]
+      simp only [Multiset.map_replicate, Multiset.card_replicate]
+      rw [show a - (m + b - 1) = c + 1 by omega,
+        reduce_cons_picked (a := b) (by omega) (by
+          have := le_above_of_threshold (s := tail) (by omega : b - 1 ≤ b)
+          omega), Nat.add_sub_cancel, Multiset.add_cons]
+    have eBhead : a ::ₘ r = Multiset.replicate (m + b) a + tail := by
+      rw [er', ← Multiset.cons_add, ← Multiset.replicate_succ,
+        show m + b - 1 + 1 = m + b by omega]
+    have hcomp := layoff_many_maxima m b c tail hm hb htCount (by
+      intro d hd
+      have := htail d hd
+      omega)
+    rw [eBhead]
+    have hcomp' : seqResidue (reduce b (Multiset.replicate (m + b) a + tail)) =
+        seqResidue (reduce (b - 1)
+          (Multiset.replicate (m + b - 1) (a - 1) + reduce c tail)) := by
+      simpa only [← haeq] using hcomp
+    exact hcomp'.le.trans (followA eA)
+
+private theorem residueAux_layoff (k : ℕ) (s : Seq) :
+    residueAux (havelHakimiStep (k :: sorted s)) = seqResidue (reduce k s) := by
+  unfold seqResidue reduce
+  have hsort (l : List ℕ) : sorted (↑l : Seq) = l.mergeSort (· ≥ ·) :=
+    ((Multiset.coe_eq_coe.mp (coe_sorted ↑l)).trans
+      (List.mergeSort_perm l (· ≥ ·)).symm).eq_of_pairwise'
+        (sorted_pairwise _) (List.pairwise_mergeSort' _ _)
+  simp [havelHakimiStep, rawReduce, hsort]
+
+/-- An arbitrary Havel–Hakimi layoff cannot increase residue.
+This is the one-step form of Hiller's Corollary 3.1. -/
+theorem residue_layoff_le [Fintype V] (G : SimpleGraph V) [DecidableRel G.Adj] (v : V) :
+    residueAux (havelHakimiStep
+      (G.degree v :: ((Finset.univ.erase v).val.map fun x => G.degree x).sort (· ≥ ·))) ≤
+      residue G := by
+  let S : Finset V := Finset.univ
+  have he := entries_erase G S S (Finset.mem_univ v)
+  rw [residue_univ, he, ← deg_univ_eq G v]
+  have htail : ((Finset.univ.erase v).val.map fun x => G.degree x) = entries G S (S.erase v) :=
+    Multiset.map_congr rfl fun x _ => (deg_univ_eq G x).symm
+  rw [htail]
+  change residueAux (havelHakimiStep (deg G S v :: sorted (entries G S (S.erase v)))) ≤ _
+  rw [residueAux_layoff]
+  exact seqResidue_layoff_le ⟨G, S, he⟩
+
+private def replaceWithin (G H : SimpleGraph V) (A : Finset V) : SimpleGraph V where
+  Adj x y := if x ∈ A ∧ y ∈ A then H.Adj x y else G.Adj x y
+  symm := ⟨by
+    intro x y h
+    by_cases hxy : x ∈ A ∧ y ∈ A
+    · simpa [hxy, hxy.1, hxy.2] using
+        (show H.Adj y x from (show H.Adj x y by simpa [hxy] using h).symm)
+    · have hyx : ¬ (y ∈ A ∧ x ∈ A) := fun h => hxy h.symm
+      simpa [hyx] using (show G.Adj y x from (show G.Adj x y by simpa [hxy] using h).symm)⟩
+  loopless := ⟨by intro x; simp⟩
+
+private theorem deg_union_of_disjoint (G : SimpleGraph V) {A B : Finset V}
+    (hAB : Disjoint A B) (x : V) : deg G (A ∪ B) x = deg G A x + deg G B x := by
+  classical
+  have hn : neighbors G (A ∪ B) x = neighbors G A x ∪ neighbors G B x := by
+    ext y
+    simp only [mem_neighbors, Finset.mem_union]
+    tauto
+  unfold deg
+  rw [hn, Finset.card_union_of_disjoint]
+  exact Finset.disjoint_left.mpr fun _ ha hb =>
+    Finset.disjoint_left.mp hAB (mem_neighbors.mp ha).1 (mem_neighbors.mp hb).1
+
+private theorem deg_replaceWithin (G H : SimpleGraph V) {A B : Finset V}
+    (hAB : Disjoint A B) (x : V) :
+    deg (replaceWithin G H A) B x = deg G B x := by
+  unfold deg
+  congr 1
+  ext y
+  simp only [mem_neighbors, replaceWithin]
+  by_cases hy : y ∈ B
+  · have hyn : y ∉ A := fun h => Finset.disjoint_left.mp hAB h hy
+    simp [hy, hyn]
+  · simp [hy]
+
+private theorem deg_replaceWithin_of_subset (G H : SimpleGraph V) {A B : Finset V}
+    (hBA : B ⊆ A) (x : V) (hx : x ∈ A) :
+    deg (replaceWithin G H A) B x = deg H B x := by
+  unfold deg
+  congr 1
+  ext y
+  simp only [mem_neighbors, replaceWithin]
+  by_cases hy : y ∈ B
+  · simp [hx, hy, hBA hy]
+  · simp [hy]
+
+private theorem deg_replaceWithin_of_notMem (G H : SimpleGraph V) (A B : Finset V)
+    (x : V) (hx : x ∉ A) : deg (replaceWithin G H A) B x = deg G B x := by
+  unfold deg
+  congr 1
+  ext y
+  simp [mem_neighbors, replaceWithin, hx]
+
+private theorem seqResidue_union_le
+    (G : SimpleGraph V) (A B : Finset V) (hAB : Disjoint A B) :
+    seqResidue (entries G (A ∪ B) (A ∪ B)) ≤
+      seqResidue (entries G A A) + seqResidue (entries G B B) := by
+  classical
+  induction hn : (A ∪ B).card using Nat.strong_induction_on generalizing G A B with
+  | ind n ih =>
+    have card_parts := Finset.card_union_of_disjoint hAB
+    have left (A B : Finset V) (hAB : Disjoint A B)
+        (hn : (A ∪ B).card = n)
+        (v : V) (hv : v ∈ A) (hpos : 0 < deg G (A ∪ B) v)
+        (hmax : ∀ x ∈ A ∪ B, deg G (A ∪ B) x ≤ deg G (A ∪ B) v) :
+        seqResidue (entries G (A ∪ B) (A ∪ B)) ≤
+          seqResidue (entries G A A) + seqResidue (entries G B B) := by
+      obtain ⟨T, hT, hc, htop⟩ := exists_top G A v
+      obtain ⟨J, hdeg, hN⟩ := top_neighbors G A hv T hT hc htop
+      let K := replaceWithin G J A
+      have hK (w : V) : deg K (A ∪ B) w = deg G (A ∪ B) w := by
+        by_cases hw : w ∈ A
+        · rw [deg_union_of_disjoint K hAB, deg_union_of_disjoint G hAB,
+            deg_replaceWithin_of_subset G J (Finset.Subset.refl A) w hw, hdeg w hw,
+            deg_replaceWithin G J hAB w]
+        · exact deg_replaceWithin_of_notMem G J A (A ∪ B) w hw
+      have hmem : v ∈ A ∪ B := Finset.mem_union_left _ hv
+      have hKv : 0 < deg K (A ∪ B) v := (hK v).symm ▸ hpos
+      have hKm (w : V) (hw : w ∈ A ∪ B) : deg K (A ∪ B) w ≤ deg K (A ∪ B) v := by
+        rw [hK, hK]
+        exact hmax w hw
+      have hstep := seqResidue_delete_max_le K (A ∪ B) hmem hKv hKm
+      have hEq : entries K (A ∪ B) (A ∪ B) = entries G (A ∪ B) (A ∪ B) :=
+        entries_congr fun w _ => hK w
+      rw [hEq] at hstep
+      have hnot : v ∉ B := fun h => Finset.disjoint_left.mp hAB hv h
+      have herase : (A ∪ B).erase v = A.erase v ∪ B := by
+        ext w
+        simp only [Finset.mem_erase, Finset.mem_union]
+        exact ⟨fun ⟨hne, h⟩ => h.imp (fun ha => ⟨hne, ha⟩) id,
+          fun h => h.elim (fun ⟨hne, ha⟩ => ⟨hne, Or.inl ha⟩)
+            (fun hb => ⟨fun e => hnot (e ▸ hb), Or.inr hb⟩)⟩
+      rw [herase] at hstep
+      have hsmall : (A.erase v ∪ B).card < n := by
+        rw [← herase, ← hn]
+        exact Finset.card_erase_lt_of_mem hmem
+      have hdisj : Disjoint (A.erase v) B :=
+        hAB.mono_left (Finset.erase_subset _ _)
+      have hrec := ih _ hsmall K (A.erase v) B hdisj rfl
+      have hrest : entries K B B = entries G B B :=
+        entries_congr fun w _ => deg_replaceWithin G J hAB w
+      have hpart : entries K (A.erase v) (A.erase v) = entries J (A.erase v) (A.erase v) :=
+        entries_congr fun w hw =>
+          deg_replaceWithin_of_subset G J (Finset.erase_subset _ _) w (Finset.mem_of_mem_erase hw)
+      rw [hpart, hrest] at hrec
+      have hJrank : ∀ y ∈ neighbors J A v, ∀ x ∈ A.erase v, x ∉ neighbors J A v →
+          deg J A x ≤ deg J A y := by
+        rw [hN]
+        intro y hy x hx hxt
+        rw [hdeg x (Finset.mem_of_mem_erase hx),
+          hdeg y (Finset.mem_of_mem_erase (hT hy))]
+        exact htop y hy x hx hxt
+      have hred := delete_eq_reduce J A hv hJrank
+      rw [hdeg v hv, entries_congr (fun w hw => hdeg w (Finset.mem_of_mem_erase hw))] at hred
+      rw [hred] at hrec
+      have hl := seqResidue_layoff_le (V := V) ⟨G, A, entries_erase G A A hv⟩
+      rw [← entries_erase G A A hv] at hl
+      exact hstep.trans (hrec.trans (Nat.add_le_add_right hl _))
+    by_cases hz : ∀ v ∈ A ∪ B, deg G (A ∪ B) v = 0
+    · have hzero (S : Finset V) (hS : S ⊆ A ∪ B) :
+          seqResidue (entries G S S) = S.card := by
+        rw [seqResidue_of_zero, card_entries]
+        apply (excess_zero_iff _ _).mpr
+        intro d hd
+        obtain ⟨v, hv, rfl⟩ := mem_entries.mp hd
+        have hneigh : neighbors G S v ⊆ neighbors G (A ∪ B) v := by
+          intro w hw
+          obtain ⟨hw, hw'⟩ := mem_neighbors.mp hw
+          exact mem_neighbors.mpr ⟨hS hw, hw'⟩
+        exact (Finset.card_le_card hneigh).trans (hz v (hS hv)).le
+      rw [hzero _ (Finset.Subset.refl _), hzero A Finset.subset_union_left,
+        hzero B Finset.subset_union_right, card_parts]
+    push Not at hz
+    obtain ⟨v₀, hv₀, hpos₀⟩ := hz
+    obtain ⟨v, hv, hmax⟩ := (A ∪ B).exists_max_image (deg G (A ∪ B)) ⟨v₀, hv₀⟩
+    have hpos : 0 < deg G (A ∪ B) v := (Nat.pos_of_ne_zero hpos₀).trans_le (hmax v₀ hv₀)
+    rcases Finset.mem_union.mp hv with hv | hv
+    · exact left A B hAB hn v hv hpos hmax
+    · rw [Finset.union_comm A B, Nat.add_comm]
+      exact left B A hAB.symm (by rwa [Finset.union_comm]) v hv
+        (by rwa [Finset.union_comm]) (by simpa only [Finset.union_comm B A] using hmax)
+
+/-- Binary vertex-partition subadditivity with arbitrary cross edges. -/
+theorem residue_partition_le [Fintype V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (A B : Finset V)
+    [DecidableRel (G.induce (A : Set V)).Adj] [DecidableRel (G.induce (B : Set V)).Adj]
+    (hAB : Disjoint A B) (hcover : A ∪ B = Finset.univ) :
+    residue G ≤ residue (G.induce (A : Set V)) + residue (G.induce (B : Set V)) := by
+  rw [residue_univ, ← hcover, residue_induce_finset G A _ rfl, residue_induce_finset G B _ rfl]
+  exact seqResidue_union_le G A B hAB
+
+private theorem seqResidue_biUnion_le {ι : Type*}
+    (G : SimpleGraph V) (parts : ι → Finset V)
+    (indices : Finset ι)
+    (hdisj : ∀ i ∈ indices, ∀ j ∈ indices, i ≠ j → Disjoint (parts i) (parts j)) :
+    seqResidue (entries G (indices.biUnion parts) (indices.biUnion parts)) ≤
+      ∑ i ∈ indices, seqResidue (entries G (parts i) (parts i)) := by
+  classical
+  induction indices using Finset.induction_on with
+  | empty => simp [entries, seqResidue, sorted, residueAux]
+  | @insert i rest hi ih =>
+    have hrest : ∀ j ∈ rest, ∀ k ∈ rest, j ≠ k → Disjoint (parts j) (parts k) :=
+      fun j hj k hk => hdisj j (Finset.mem_insert_of_mem hj) k (Finset.mem_insert_of_mem hk)
+    have hpart : Disjoint (parts i) (rest.biUnion parts) := by
+      apply Finset.disjoint_left.mpr
+      intro v hv hrest
+      obtain ⟨j, hj, hvj⟩ := Finset.mem_biUnion.mp hrest
+      exact Finset.disjoint_left.mp
+        (hdisj i (Finset.mem_insert_self _ _) j (Finset.mem_insert_of_mem hj)
+          (fun e => hi (e.symm ▸ hj))) hv hvj
+    rw [Finset.biUnion_insert, Finset.sum_insert hi]
+    exact (seqResidue_union_le G _ _ hpart).trans
+      (Nat.add_le_add_left (ih hrest) _)
+
+/-- Subadditivity of residue over any finite induced vertex partition. -/
+theorem residue_finset_partition_le [Fintype V] {ι : Type*}
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    (parts : ι → Finset V) (indices : Finset ι)
+    [∀ i, DecidableRel (G.induce (parts i : Set V)).Adj]
+    (hdisj : ∀ i ∈ indices, ∀ j ∈ indices, i ≠ j → Disjoint (parts i) (parts j))
+    (hcover : indices.biUnion parts = Finset.univ) :
+    residue G ≤ ∑ i ∈ indices, residue (G.induce (parts i : Set V)) := by
+  classical
+  have he : (∑ i ∈ indices, residue (G.induce (parts i : Set V))) =
+      ∑ i ∈ indices, seqResidue (entries G (parts i) (parts i)) :=
+    Finset.sum_congr rfl fun i _ => residue_induce_finset G (parts i) _ rfl
+  rw [he, residue_univ, ← hcover]
+  exact seqResidue_biUnion_le G parts indices hdisj
+
 private theorem replicate_bound {n a b : ℕ} (hab : a ≤ b) :
     ∀ x ∈ Multiset.replicate n a, x ≤ b := fun _ h => (Multiset.eq_of_mem_replicate h).le.trans hab
 
@@ -1725,6 +2474,62 @@ private theorem residue_ones (b : ℕ) : seqResidue (Multiset.replicate (2*b) 1)
     have hb := cons_bound (le_refl (1 : ℕ)) hr
     rw [seqResidue_step (by decide : 0 < 1) hb, step_cons hb,
       reduce_cons_selected (k := 0) hr, reduce_zero, seqResidue_cons_zero, ih]
+
+/-- Deleting a vertex adjacent to a leaf cannot decrease the residue. -/
+theorem residue_le_delete_leaf_support [Fintype V] (G : SimpleGraph V) [DecidableRel G.Adj]
+    {v z : V} (hvz : G.Adj v z) (hz : G.degree z = 1)
+    [DecidableRel (G.induce ({v}ᶜ : Set V)).Adj] :
+    residue G ≤ residue (G.induce ({v}ᶜ : Set V)) := by
+  classical
+  let S : Finset V := Finset.univ
+  let A : Finset V := {v, z}
+  let B := (S.erase v).erase z
+  have hva : v ∈ A := by simp [A]
+  have hza : z ∈ A := by simp [A]
+  have hN : neighbors G S z = {v} := by
+    apply (Finset.eq_of_subset_of_card_le ?_ ?_).symm
+    · simp [mem_neighbors, S, hvz.symm]
+    · change deg G S z ≤ ({v} : Finset V).card
+      simpa [S, deg_univ_eq, hz]
+  have hzc : z ∈ S.erase v := by simp [S, hvz.ne.symm]
+  have hzero : deg G (S.erase v) z = 0 := by
+    simp [deg, neighbors_erase, hN]
+  have hcov : A ∪ B = S := by
+    ext x
+    by_cases hx : x = v <;> by_cases hy : x = z <;> simp [A, B, S, hx, hy]
+  have hdisj : Disjoint A B := by
+    simp [Finset.disjoint_left, A, B]
+  have hstep := seqResidue_union_le G A B hdisj
+  rw [hcov] at hstep
+  have hAv : deg G A v = 1 := by
+    have he : neighbors G A v = {z} := by
+      ext x
+      by_cases hx : x = v
+      · subst x; simp [A, mem_neighbors, hvz.ne]
+      by_cases hzx : x = z
+      · subst x; simp [A, mem_neighbors, hvz]
+      simp [A, mem_neighbors, hx, hzx]
+    simp [deg, he]
+  have hAz : deg G A z = 1 := by
+    have he : neighbors G A z = {v} := by
+      ext x
+      by_cases hx : x = v
+      · subst x; simp [A, mem_neighbors, hvz.symm]
+      by_cases hzx : x = z
+      · subst x; simp [A, mem_neighbors, hvz.ne.symm]
+      simp [A, mem_neighbors, hx, hzx]
+    simp [deg, he]
+  have hAe : entries G A A = (1 : ℕ) ::ₘ 1 ::ₘ 0 := by
+    have herase : A.erase v = {z} := by simp [A, hvz.ne]
+    rw [entries_erase G A A hva, hAv, herase]
+    simp [entries, hAz]
+  have hAr : seqResidue (entries G A A) = 1 := by
+    rw [hAe]
+    simpa [Multiset.replicate_succ] using residue_ones 1
+  rw [residue_univ, residue_induce_compl_singleton,
+    delete_zero_entries G (S.erase v) hzc hzero, seqResidue_cons_zero]
+  change seqResidue (entries G S S) ≤ seqResidue (entries G B B) + 1
+  simpa only [hAr, Nat.add_comm] using hstep
 
 private def pathDegrees (a b : ℕ) : Seq :=
   Multiset.replicate a 2 + Multiset.replicate (2*b+2) 1
