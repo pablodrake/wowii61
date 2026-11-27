@@ -34,9 +34,10 @@ Import `Wowii61` for the complete library. The audit checks each public project 
 
 ## Remaining formalization
 
-The written research reports remain in the original workspace. The arbitrary
-layoff comparison and induced vertex-partition inequality are now checked in
-Lean. The layoff comparison formalizes the one-step form of
+The [research handoff](research/README.md) maps the written proofs, supporting
+scripts and open cases. The arbitrary layoff comparison and induced
+vertex-partition inequality are checked in Lean. The layoff comparison
+formalizes the one-step form of
 [Hiller's Corollary 3.1](https://arxiv.org/abs/2206.05820).
 
 The universal bound `f ≥ R + floor(diam / 4) + 1` and the written extension
