@@ -7,6 +7,21 @@ graph with at least two vertices satisfies
 
 [Formal Conjectures statement](https://google-deepmind.github.io/formal-conjectures/src/FormalConjectures/WrittenOnTheWallII/GraphConjecture61/)
 
+## Full proofs
+
+On 26 November 2026, Palomar registered two Lean proofs of the full
+conjecture. Both use an induced matching along a diametral geodesic. The
+proofs obtain the needed Havel–Hakimi residue bound in different ways.
+
+- `josh-hurst` uses a bound by the larger independence number obtained
+  after deleting either side of the induced matching. [Palomar record](https://palomar-registry.org/entry?id=PALOMAR-2026-11-26-000035&version=1) · [Formal Conjectures PR](https://github.com/google-deepmind/formal-conjectures/pull/8304)
+- `Sann2810` re-pairs the marked matching in maximum-degree deletion order
+  to bound the residue. [Written proof](https://github.com/Sann2810/wowii61-lean/blob/594ca9419e2b4293c2ce54ca7093e12550666527/PROOF.md) · [Palomar record](https://palomar-registry.org/entry?id=PALOMAR-2026-11-26-000036&version=1) · [Formal Conjectures PR](https://github.com/google-deepmind/formal-conjectures/pull/8310)
+
+This repository collects a separate development of partial results and
+supporting lemmas. The research notes record the state of that development
+before the full proofs appeared.
+
 ## Build
 
 Install [Elan](https://github.com/leanprover/elan). The checked-in
@@ -32,7 +47,7 @@ Import `Wowii61` for the complete library. The audit checks each public project 
 | `ForestParts` | Attainment of the forest number, combination across anticomplete vertex sets, and the one-unit loss bound under vertex deletion. |
 | `PartialResults` | Conjecture 61 through diameter six and for connected acyclic graphs at arbitrary diameter. |
 
-## Remaining formalization
+## Research notes and contributions
 
 The [research handoff](research/README.md) maps the written proofs, supporting
 scripts and open cases. The arbitrary layoff comparison and induced
@@ -40,8 +55,7 @@ vertex-partition inequality are checked in Lean. The layoff comparison
 formalizes the one-step form of
 [Hiller's Corollary 3.1](https://arxiv.org/abs/2206.05820).
 
-The universal bound `f ≥ R + floor(diam / 4) + 1` and the written extension
-through diameter 15 still need formal proofs. Their next dependencies are the
-forest and independence bounds over connected components and the general
-switch arguments. Later reports give conditional cases and counterexamples to
-proposed auxiliary lemmas.
+If you want to contribute here, the [research handoff](research/README.md)
+indexes the residue lemmas, computational examples, and the earlier proof
+routes. Proof reviews, corrections, and generalizations are welcome through
+[GitHub issues](https://github.com/pablodrake/wowii61/issues).

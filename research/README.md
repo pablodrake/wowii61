@@ -1,5 +1,9 @@
 # WOWII 61 research handoff
 
+Palomar registered two full proofs on 26 November 2026. See the [current
+status and proof links](../README.md#full-proofs). The cases and plans below
+describe the state of this research project before those proofs appeared.
+
 For every finite connected simple graph on at least two vertices, the target
 is `R + ⌈d / 3⌉ ≤ f`, where `R` is the Havel–Hakimi residue, `d` is the diameter,
 and `f` is the largest order of an induced forest. Write `α` for the
@@ -29,7 +33,7 @@ The finite checks cover the instances described in the notes.
 | Endpoint deletion, shorter separator arms, and examples invalidating stronger statements | [Round 7](codex_round7.md) and [Round 8](codex_round8.md) |
 | Remaining diameter-16 branches and results on the diameter-three forced-endpoint question | [Round 9](codex_round9.md) and [Round 10](codex_round10.md) |
 
-## Open cases
+## Where the earlier approach stopped
 
 At diameter 16, the written bounds force any counterexample to have
 `f − R = 5`. The remaining profiles are `R = α, f = α + 5` and
@@ -42,8 +46,8 @@ precise assertion and [Round 10](codex_round10.md) for the subcubic case.
 The universal quarter-diameter bound would give diameters 8 and 12 in Lean.
 Formalizing the distant forced pair lemma from Round 5 would give a short proof
 using the forced-layer theorem already in `Wowii61.Tight`. The written proofs
-for diameters 7, 10, 11, and 13–15 also need Lean proofs. A full resolution still
-requires a result that applies to unbounded diameter.
+for diameters 7, 10, 11, and 13–15 have yet to be formalized in this library.
+The full proofs use different arguments that apply at unbounded diameter.
 
 ## Reproducing the later computational checks
 
